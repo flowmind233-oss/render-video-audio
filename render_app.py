@@ -40,6 +40,13 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# .exe windowed (tanpa console): stdout/stderr bisa None, print() akan
+# crash. Alihkan ke devnull agar mode CLI tetap jalan di dalam .exe.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 APP_NAME = "Render Video + Audio (Auto Lirik)"
 RESOLUTIONS = {
     "1920x1080 (Full HD)": (1920, 1080),
