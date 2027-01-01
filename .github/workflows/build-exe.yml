@@ -1,0 +1,67 @@
+name: Build RenderVideoAudio.exe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "render_app.py"
+      - "RenderVideoAudio.spec"
+      - ".github/workflows/build-exe.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller faster-whisper pillow
+          python make_icon.py
+
+      - name: Build exe
+        run: pyinstaller --noconfirm --clean RenderVideoAudio.spec
+
+      - name: Bundle FFmpeg beside exe
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile 'ffmpeg.zip'
+          Expand-Archive -Force 'ffmpeg.zip' 'ffmpeg-tmp'
+          $bin = Get-ChildItem -Recurse 'ffmpeg-tmp' -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item (Join-Path $bin.Directory 'ffmpeg.exe') 'dist\RenderVideoAudio\'
+          Copy-Item (Join-Path $bin.Directory 'ffprobe.exe') 'dist\RenderVideoAudio\'
+
+      - name: Smoke test exe (render CLI)
+        shell: pwsh
+        run: |
+          $ff = 'dist\RenderVideoAudio\ffmpeg.exe'
+          & $ff -y -v error -f lavfi -i color=c=blue:s=640x360:r=30:d=3 -c:v libx264 -pix_fmt yuv420p test-video.mp4
+          & $ff -y -v error -f lavfi -i sine=frequency=440:d=8 -c:a libmp3lame test-audio.mp3
+          & 'dist\RenderVideoAudio\RenderVideoAudio.exe' --cli --videos test-video.mp4 --audio test-audio.mp3 --output test-hasil.mp4 --resolution 640x360 --transition fade --snow --spectrum cqt
+          if (-not (Test-Path 'test-hasil.mp4')) { throw 'Smoke test gagal: output tidak ada' }
+          Write-Host 'Smoke test OK'
+
+      - name: Zip package
+        shell: pwsh
+        run: Compress-Archive -Path 'dist\RenderVideoAudio\*' -DestinationPath 'RenderVideoAudio-windows.zip'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenderVideoAudio-windows
+          path: RenderVideoAudio-windows.zip
+
+      - name: Publish release asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "build-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
+          gh release create $tag RenderVideoAudio-windows.zip --title "RenderVideoAudio $tag" --notes "Build otomatis RenderVideoAudio.exe + FFmpeg terbundel. Unduh zip, ekstrak, jalankan RenderVideoAudio.exe."
