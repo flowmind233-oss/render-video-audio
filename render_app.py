@@ -1453,7 +1453,19 @@ def main() -> int:
     if args.cli:
         if not args.videos or not args.audio or not args.output:
             parser.error("--cli butuh --videos, --audio, dan --output")
-        return run_cli(args)
+        try:
+            return run_cli(args)
+        except Exception:
+            # .exe windowed tidak punya console: simpan error ke file
+            # agar bisa dibaca (render-error.log di folder kerja).
+            import traceback
+
+            try:
+                Path("render-error.log").write_text(
+                    traceback.format_exc(), encoding="utf-8")
+            except OSError:
+                pass
+            raise
     return run_gui()
 
 
